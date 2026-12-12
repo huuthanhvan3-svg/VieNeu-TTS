@@ -34,4 +34,4 @@ COPY --chown=app:app examples/srt/ examples/srt/
 
 USER app
 EXPOSE 7860
-CMD ["python", "apps/gradio_main.py"]
+CMD ["python", "-m", "apps.server"]
