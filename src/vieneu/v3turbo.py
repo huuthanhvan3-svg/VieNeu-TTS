@@ -331,7 +331,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
 
     REF_CACHE_MAX = 32   # distinct clips kept (LRU); each entry is a few hundred KB
 
-    def _enroll_reference(self, ref_audio: Union[str, Path], denoise: bool, use_ref_codes: bool
+    def _enroll_reference(self, ref_audio: Union[str, Path], denoise: bool, use_ref_codes: bool,
+                          max_seconds: float = 8.0
                           ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Trim → engine.prepare_reference, memoised on the clip's content."""
         import hashlib
@@ -341,7 +342,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             # blake2b: fast content fingerprint (not a security boundary, but keeps
             # the weak-hash linter quiet); 16-byte digest is plenty for a cache key.
             digest = hashlib.blake2b(Path(ref_audio).read_bytes(), digest_size=16).hexdigest()
-            key = (digest, bool(denoise), bool(use_ref_codes))
+            key = (digest, bool(denoise), bool(use_ref_codes), float(max_seconds))
         except OSError:
             pass   # unreadable path: let the engine raise its own error below
         if key is not None and key in self._ref_cache:
@@ -349,7 +350,10 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             return self._ref_cache[key]
         clean_ref = self._preclean_reference_audio(ref_audio)
         try:
-            out = self.engine.prepare_reference(str(clean_ref), denoise=denoise, use_ref_codes=use_ref_codes)
+            out = self.engine.prepare_reference(
+                str(clean_ref), denoise=denoise, use_ref_codes=use_ref_codes,
+                max_seconds=max_seconds,
+            )
         finally:
             if clean_ref and Path(clean_ref).resolve() != Path(ref_audio).resolve():
                 try:
@@ -362,10 +366,12 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
                 self._ref_cache.popitem(last=False)
         return out
 
-    def encode_reference(self, ref_audio: Union[str, Path], denoise: bool = True) -> Tuple[np.ndarray, np.ndarray]:
+    def encode_reference(self, ref_audio: Union[str, Path], denoise: bool = True,
+                         max_seconds: float = 8.0) -> Tuple[np.ndarray, np.ndarray]:
         """Enroll a voice from a wav → ``(speaker_emb, ref_codes)``.
         """
-        return self._enroll_reference(ref_audio, denoise=denoise, use_ref_codes=True)
+        return self._enroll_reference(ref_audio, denoise=denoise, use_ref_codes=True,
+                                      max_seconds=max_seconds)
 
     def denoise(self, ref_audio: Union[str, Path], out_path: Optional[Union[str, Path]] = None,
                 max_seconds: Optional[float] = None) -> Tuple[np.ndarray, int]:

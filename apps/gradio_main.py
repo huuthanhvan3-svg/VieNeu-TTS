@@ -942,7 +942,11 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, custom_text: s
             ref_text_raw = custom_text.strip() if custom_text else ""
             if is_v3:
                 # Enroll once: (optionally) denoise + trim ≤8s → speaker embedding + ref codes.
-                v3_speaker_emb, ref_codes = tts.encode_reference(custom_audio, denoise=denoise_ref)
+                                REFERENCE_MAX_SECONDS = float(os.getenv("VIENEU_MAX_REF_SECONDS", "32"))
+                if not (0 < REFERENCE_MAX_SECONDS <= 300):
+                    REFERENCE_MAX_SECONDS = 32.0
+                v3_speaker_emb, ref_codes = tts.encode_reference(custom_audio, denoise=denoise_ref,
+                                                                 max_seconds=REFERENCE_MAX_SECONDS)
             else:
                 ref_codes = tts.encode_reference(custom_audio)
 
