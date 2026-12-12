@@ -397,7 +397,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
 
     def add_voice(self, name: str, ref_audio: Union[str, Path], *, denoise: bool = True,
                   use_ref_codes: bool = True, description: str = "", gender: str = "",
-                  style: Any = None, save: bool = False) -> str:
+                  style: Any = None, save: bool = False,
+                  max_seconds: float = 8.0) -> str:
         """Register a custom voice under ``name`` for use as ``infer(..., voice=name)``.
 
         ``ref_audio`` is enrolled once (denoised + trimmed, then speaker embedding +
@@ -413,7 +414,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         clean_ref = self._preclean_reference_audio(ref_audio)
         try:
             speaker_emb, ref_codes = self.engine.prepare_reference(
-                str(clean_ref), denoise=denoise, use_ref_codes=use_ref_codes)
+                str(clean_ref), denoise=denoise, use_ref_codes=use_ref_codes,
+                max_seconds=max_seconds)
         finally:
             if clean_ref and Path(clean_ref).resolve() != Path(ref_audio).resolve():
                 try:
@@ -471,13 +473,16 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         logger.info(f"💾 Saved {len(presets)} voices → {path}")
         return str(path)
 
-    def _resolve_ref(self, voice, ref_audio, denoise, use_ref_codes) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+    def _resolve_ref(self, voice, ref_audio, denoise, use_ref_codes,
+                     max_seconds: float = 8.0) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Resolve the requested voice to ``(speaker_emb, ref_codes)``.
 
         Precedence: cloned ``ref_audio`` → preset ``voice`` (name or dict) → default preset.
+        ``max_seconds`` bounds a cloned reference; presets keep their fixed enrollment.
         """
         if ref_audio is not None:
-            return self._enroll_reference(ref_audio, denoise=denoise, use_ref_codes=use_ref_codes)
+            return self._enroll_reference(ref_audio, denoise=denoise, use_ref_codes=use_ref_codes,
+                                         max_seconds=max_seconds)
         preset = None
         if isinstance(voice, str):
             name = self.resolve_voice_name(voice)
@@ -610,6 +615,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         crossfade_p: float = 0.0,
         apply_watermark: bool = True,
         batch_size: Optional[int] = None,   # GPU: trần chunk/forward (None → self.max_batch_size; 1 → tắt batch)
+        max_seconds: float = 8.0,
         **kwargs: Any,
     ) -> np.ndarray:
         """Synthesize ``text`` into one 48 kHz waveform.
@@ -618,7 +624,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         the reading style comes from the reference voice, so output is always the
         natural style.
         """
-        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
+        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes,
+                                             max_seconds=max_seconds)
 
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
         if not chunks:
@@ -657,6 +664,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         repetition_window: int = DEFAULT_REP_WINDOW,
         max_chars: int = 256,
         apply_watermark: bool = True,
+        max_seconds: float = 8.0,
         **kwargs: Any,
     ) -> Generator[np.ndarray, None, None]:
         """Synthesize ``text`` and yield 48 kHz float32 audio as it is generated.
@@ -668,7 +676,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         streams on an RTX 3060. On CPU/ONNX the engine's own frame-level
         streaming runs, one call at a time.
         """
-        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
+        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes,
+                                             max_seconds=max_seconds)
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
         pauses = gaps_to_silence(gaps)
         sampling = dict(
@@ -778,6 +787,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         max_chars: int = 256,
         apply_watermark: bool = True,
         batch_size: Optional[int] = None,
+        max_seconds: float = 8.0,
         **kwargs: Any,
     ) -> List[np.ndarray]:
         """Synthesize many texts, returning one waveform each (same order as ``texts``).
@@ -791,7 +801,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         if not texts:
             return []
 
-        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
+        speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes,
+                                             max_seconds=max_seconds)
         bs = self.max_batch_size if batch_size is None else max(1, int(batch_size))
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,

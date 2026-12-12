@@ -67,6 +67,42 @@ except Exception as e:
 BACKBONE_CONFIGS = _config.get("backbone_configs", {})
 CODEC_CONFIGS = _config.get("codec_configs", {})
 
+
+def _resolve_reference_max_seconds() -> float:
+    """Read ``VIENEU_MAX_REF_SECONDS`` with a safe fallback.
+
+    Default 32 s. Accepts ``0 < value <= 300``; invalid, NaN or infinite values
+    fall back to 32 s so a bad env var cannot silently disable cloning.
+    """
+    raw = os.getenv("VIENEU_MAX_REF_SECONDS", "32")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 32.0
+    if not (0.0 < value <= 300.0):
+        return 32.0
+    return value
+
+
+def _encode_reference_compat(tts, ref_audio, denoise: bool = True):
+    """Call ``encode_reference`` with ``max_seconds`` when the engine supports it.
+
+    Keeps the generic CLI/batch path working with legacy v1/v2 engines while
+    applying the configured reference bound to v3 engines.
+    """
+    import inspect
+
+    try:
+        params = inspect.signature(tts.encode_reference).parameters
+    except (TypeError, ValueError):
+        return tts.encode_reference(ref_audio, denoise=denoise)
+    if "max_seconds" in params:
+        return tts.encode_reference(
+            ref_audio, denoise=denoise, max_seconds=_resolve_reference_max_seconds()
+        )
+    return tts.encode_reference(ref_audio, denoise=denoise)
+
+
 # Refilter and Simplify Configs per requirements
 HAS_GPU = False
 try:
@@ -941,10 +977,8 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, custom_text: s
 
             ref_text_raw = custom_text.strip() if custom_text else ""
             if is_v3:
-                # Enroll once: (optionally) denoise + trim ≤8s → speaker embedding + ref codes.
-                                REFERENCE_MAX_SECONDS = float(os.getenv("VIENEU_MAX_REF_SECONDS", "32"))
-                if not (0 < REFERENCE_MAX_SECONDS <= 300):
-                    REFERENCE_MAX_SECONDS = 32.0
+                # Enroll once: (optionally) denoise + trim to configured max_seconds → speaker embedding + ref codes.
+                REFERENCE_MAX_SECONDS = _resolve_reference_max_seconds()
                 v3_speaker_emb, ref_codes = tts.encode_reference(custom_audio, denoise=denoise_ref,
                                                                  max_seconds=REFERENCE_MAX_SECONDS)
             else:
@@ -1670,7 +1704,7 @@ def synthesize_conversation(
                             print(f"  ❌ Could not find codes for voice '{v_id}'")
                     else: # Custom
                         if v_id and os.path.exists(v_id):
-                            ref_codes = tts.encode_reference(v_id)
+                            ref_codes = _encode_reference_compat(tts, v_id)
                             ref_text_val = config.get('ref_text', '')
                             current_voice_obj = {'codes': ref_codes, 'text': ref_text_val}
                             print(f"  🦜 Using custom voice for '{spk_name}'")

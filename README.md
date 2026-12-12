@@ -1,3 +1,8 @@
+---
+sdk: docker
+app_port: 7860
+emoji: 🦜
+---
 # 🦜 VieNeu-TTS
 
 [![Awesome](https://img.shields.io/badge/Awesome-NLP-green?logo=github)](https://github.com/keon/awesome-nlp)

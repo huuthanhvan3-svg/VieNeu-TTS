@@ -384,9 +384,11 @@ class OnnxV3LiteEngine:
               ref_audio=None, ref_text=None, ref_phonemes=None,
               temperature: float = 0.8, top_k: int = 25, top_p: float = 0.95,
               max_new_frames: int = 300, repetition_penalty: float = 1.2,
-              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True, **_kw):
+              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True,
+              max_seconds: float = _MAX_REF_SECONDS, **_kw):
         if ref_codes is None and ref_audio is not None:
-            speaker_emb, ref_codes = self.prepare_reference(ref_audio, use_ref_codes=use_ref_codes)
+            speaker_emb, ref_codes = self.prepare_reference(
+                ref_audio, use_ref_codes=use_ref_codes, max_seconds=max_seconds)
         if phonemes is None:
             from vieneu_utils.phonemize_text import phonemize_text_with_emotions
             phonemes = phonemize_text_with_emotions(text)
